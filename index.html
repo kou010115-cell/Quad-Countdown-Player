@@ -1,0 +1,469 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>4画面タイマープレイヤー v0.1</title>
+<link rel="icon" href="data:,">
+<style>
+  :root {
+    --bg: #0b0d10; --bar: #13161b; --pane: #171a20; --line: #2a2f37; --field: #1d2128; --fieldline: #3a404a;
+    --text: #e8e6e1; --sub: #a3a8b0; --accent: #ff8a3d; --ok: #7dd3a0; --warn: #ffcf5c;
+  }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text);
+    font-family: "Yu Gothic UI", "Meiryo UI", "Meiryo", system-ui, sans-serif; overflow: hidden; }
+  button, input, select { font-family: inherit; }
+
+  /* ---------- toolbar (control window only) ---------- */
+  #bar { height: 64px; display: flex; align-items: center; gap: 12px; padding: 0 16px; background: var(--bar);
+    border-bottom: 1px solid var(--line); white-space: nowrap; overflow-x: auto; }
+  #bar .title { font-size: 17px; font-weight: 700; margin-right: 4px; }
+  #bar .title small { font-size: 12px; color: var(--sub); font-weight: 400; }
+  #bar label { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--sub); }
+  #bar input, #bar select { background: var(--field); color: var(--text); border: 1px solid var(--fieldline);
+    border-radius: 6px; padding: 6px 8px; font-size: 15px; }
+  #bar input[type=text] { width: 210px; font-size: 14px; }
+  #bar select { font-size: 14px; max-width: 220px; }
+  #bar .grow { flex: 1; }
+  #status { height: 28px; line-height: 28px; padding: 0 16px; font-size: 13px; color: var(--sub); background: var(--bar);
+    border-bottom: 1px solid var(--line); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #status.warn { color: var(--warn); }
+  .btn { height: 44px; padding: 0 16px; background: var(--field); color: var(--text); border: 1px solid var(--fieldline);
+    border-radius: 8px; font-size: 14px; cursor: pointer; }
+  .btn:hover { border-color: #5a616c; }
+  .btn.on { color: var(--ok); border-color: #3c6b50; }
+  .btn.primary { background: var(--accent); color: #1a0d03; border: none; font-weight: 700; font-size: 15px; padding: 0 20px; }
+  .btn.primary.stop { background: #e5484d; color: #fff; }
+  .btn:disabled { opacity: .5; cursor: default; }
+
+  /* ---------- 4 panes + clock ---------- */
+  #stage { position: relative; height: calc(100% - 93px); padding: 6px; }
+  #grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: repeat(2, minmax(0, 1fr));
+    gap: 6px; width: 100%; height: 100%; }
+  .pane { position: relative; background: var(--pane); border-radius: 6px; overflow: hidden;
+    display: flex; align-items: center; justify-content: center; }
+  .pane video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; background: #000; }
+  .pane.done { background: #000; }
+  .pane.done video { visibility: hidden; }
+  .pane .empty { text-align: center; color: #6b727c; font-size: 14px; line-height: 1.8; cursor: pointer; padding: 20px; }
+  .pane .empty svg { display: block; margin: 0 auto 6px; }
+  .pane.drag { outline: 3px dashed var(--accent); outline-offset: -6px; }
+  .info { position: absolute; left: 14px; right: 14px; display: flex; flex-direction: column; gap: 10px; pointer-events: none; }
+  .pane.top .info { top: 14px; }
+  .pane.bottom .info { bottom: 12px; flex-direction: column-reverse; }
+  .info .row { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+  .info .grp { display: flex; gap: 8px; align-items: center; min-width: 0; }
+  .chip { background: rgba(38, 43, 51, .92); padding: 4px 12px; border-radius: 999px; font-size: 15px; font-weight: 700; flex-shrink: 0; }
+  .chip.speed { background: var(--accent); color: #1a0d03; }
+  .chip.speed.warn { background: var(--warn); }
+  .chip.mute { font-size: 13px; font-weight: 400; display: flex; align-items: center; gap: 4px; padding: 4px 10px; }
+  .fname { font-size: 13px; color: #c9ccd1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    text-shadow: 0 1px 4px #000; }
+  .prog { height: 6px; background: rgba(42, 47, 55, .9); border-radius: 3px; overflow: hidden; }
+  .prog > div { height: 100%; width: 0; background: var(--accent); }
+  .ptime { display: flex; justify-content: space-between; margin-top: 6px; font-size: 13px; color: #c9ccd1; text-shadow: 0 1px 4px #000; }
+  .pick { pointer-events: auto; background: rgba(38, 43, 51, .92); color: var(--text); border: 1px solid var(--fieldline);
+    border-radius: 999px; font-size: 12px; padding: 3px 10px; cursor: pointer; }
+
+  #clock { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); display: flex; flex-direction: column;
+    align-items: center; gap: 2px; padding: 20px 28px; pointer-events: none; transform-origin: 50% 50%;
+    text-shadow: 0 2px 12px #000, 0 0 4px #000; white-space: nowrap; }
+  #clock .lbl { font-size: max(12px, .9vw); color: #c9ccd1; }
+  #clock .big { font-size: 3.75vw; font-weight: 700; line-height: 1.15; letter-spacing: .12vw; font-variant-numeric: tabular-nums; }
+  #clock .gap { height: .9vw; }
+  #clock .cd { color: var(--accent); }
+
+  /* ---------- output window ---------- */
+  body.output #bar, body.output #status { display: none; }
+  body.output #stage { height: 100%; padding: 0; }
+  body.output #grid { gap: 0; }
+  body.output .pane { border-radius: 0; background: #000; }
+  body.output .info, body.output .empty { display: none; }
+  body.output #clock { will-change: transform; }
+  body.output.idle, body.output.idle * { cursor: none !important; }
+  #outhint { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); background: rgba(19, 22, 27, .95);
+    border: 1px solid var(--line); border-radius: 10px; padding: 12px 18px; font-size: 14px; line-height: 1.7; text-align: center; z-index: 10; }
+  #toast { position: fixed; left: 50%; top: 76px; transform: translateX(-50%); background: #262b33; border: 1px solid var(--fieldline);
+    border-radius: 8px; padding: 10px 16px; font-size: 14px; z-index: 20; max-width: 80vw; }
+</style>
+</head>
+<body>
+<div id="bar">
+  <div class="title">4画面タイマープレイヤー <small>v0.1</small></div>
+  <label>動画終了時刻 <input type="time" id="endTime" value="23:59"></label>
+  <label>カウントダウン <input type="time" id="cdTime" value="00:00"></label>
+  <label>表記 <input type="text" id="cdLabel" value="00:00 までのカウントダウン"></label>
+  <label>出力先 <select id="screenSel"><option value="auto">自動（もう一方の画面）</option></select></label>
+  <div class="grow"></div>
+  <button class="btn" id="pickAll" type="button">動画を選ぶ</button>
+  <button class="btn" id="outBtn" type="button">外部出力 OFF</button>
+  <button class="btn primary" id="playBtn" type="button">▶ 再生開始</button>
+</div>
+<div id="status"></div>
+<div id="stage">
+  <div id="grid"></div>
+  <div id="clock">
+    <div class="lbl">現在時刻</div>
+    <div class="big" id="nowTxt">--:--:--</div>
+    <div class="gap"></div>
+    <div class="lbl" id="cdLbl">00:00 までのカウントダウン</div>
+    <div class="big cd" id="cdTxt">--:--:--</div>
+  </div>
+</div>
+<input type="file" id="fileAll" accept="video/*,.mp4,.m4v,.webm,.mov" multiple hidden>
+<input type="file" id="fileOne" accept="video/*,.mp4,.m4v,.webm,.mov" hidden>
+
+<script>
+(() => {
+  "use strict";
+  const $ = s => document.querySelector(s);
+  const params = new URLSearchParams(location.search);
+  const OUTPUT = params.has("output");
+  const MIN_RATE = 0.0625, MAX_RATE = 16;   // playback speed range of Edge / Chrome
+  const bc = window.BroadcastChannel ? new BroadcastChannel("quad-timer-player") : null;
+  const tx = (type, data) => { try { bc && bc.postMessage({ type, ...data }); } catch (e) {} };
+  const pad = n => String(n).padStart(2, "0");
+  const hms = sec => { sec = Math.max(0, sec); return pad(Math.floor(sec / 3600)) + ":" + pad(Math.floor(sec % 3600 / 60)) + ":" + pad(Math.floor(sec % 60)); };
+  const ms = sec => { if (!isFinite(sec)) return "--:--"; sec = Math.max(0, Math.floor(sec)); const h = Math.floor(sec / 3600);
+    return (h ? h + ":" + pad(Math.floor(sec % 3600 / 60)) : Math.floor(sec / 60)) + ":" + pad(sec % 60); };
+  const clockOf = d => pad(d.getHours()) + ":" + pad(d.getMinutes()) + ":" + pad(d.getSeconds());
+  let toastT = null;
+  const toast = (msg, t = 4500) => {
+    let el = $("#toast"); if (!el) { el = document.createElement("div"); el.id = "toast"; document.body.appendChild(el); }
+    el.textContent = msg; el.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => el.hidden = true, t);
+  };
+
+  // "HH:MM" -> the next time it comes (today, or tomorrow when it has already passed)
+  const nextAt = (hm, from) => {
+    const [h, m] = (hm || "00:00").split(":").map(Number);
+    const d = new Date(from); d.setHours(h || 0, m || 0, 0, 0);
+    if (d.getTime() <= from) d.setDate(d.getDate() + 1);
+    return d.getTime();
+  };
+
+  // ---------- panes ----------
+  const panes = [];
+  for (let i = 0; i < 4; i++) {
+    const el = document.createElement("div");
+    el.className = "pane " + (i < 2 ? "top" : "bottom");
+    el.innerHTML =
+      '<video muted playsinline preload="auto"></video>' +
+      '<div class="empty"><svg width="56" height="56" viewBox="0 0 24 24" fill="none" stroke="#3a404a" stroke-width="1.5" aria-hidden="true"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="M10 9l5 3-5 3z"/></svg>' +
+      '動画 ' + (i + 1) + '<br>クリックして選ぶ／ここにドロップ</div>' +
+      '<div class="info"><div class="row"><div class="grp"><span class="chip">動画 ' + (i + 1) + '</span><span class="fname"></span>' +
+      '<button class="pick" type="button">変更</button></div>' +
+      '<div class="grp"><span class="chip speed">速度 ×1.00</span><span class="chip mute"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#e8e6e1" stroke-width="2" aria-hidden="true"><path d="M11 5L6 9H2v6h4l5 4z"/><path d="M22 9l-6 6M16 9l6 6"/></svg>消音</span></div></div>' +
+      '<div><div class="prog"><div></div></div><div class="ptime"><span class="pt">--:-- / --:--</span><span class="pend"></span></div></div></div>';
+    $("#grid").appendChild(el);
+    const v = el.querySelector("video");
+    v.muted = true; v.defaultMuted = true; v.volume = 0;
+    const p = { i, el, v, url: null, name: "", done: false, rate: 1 };
+    panes.push(p);
+  }
+  const loaded = () => panes.filter(p => p.url);
+
+  function setInfo(p) {
+    const has = !!p.url;
+    p.el.querySelector(".empty").hidden = has || OUTPUT;
+    p.el.querySelector(".info").hidden = !has;
+    p.el.querySelector(".fname").textContent = p.name;
+    p.v.hidden = !has;
+  }
+  panes.forEach(setInfo);
+
+  // ---------- clock ----------
+  const S = { endTime: "23:59", cdTime: "00:00", label: "00:00 までのカウントダウン" };
+  let run = { playing: false, endAt: 0, cdAt: 0, startedAt: 0 };
+
+  function targets(now) {
+    if (run.playing || run.endAt) return { endAt: run.endAt, cdAt: run.cdAt };
+    return { endAt: nextAt(S.endTime, now), cdAt: nextAt(S.cdTime, now) };
+  }
+  function drawClock(now) {
+    const t = targets(now);
+    $("#nowTxt").textContent = clockOf(new Date(now));
+    $("#cdTxt").textContent = hms(Math.ceil((t.cdAt - now) / 1000 - 1e-6));
+    $("#cdLbl").textContent = S.label;
+  }
+
+  // ---------- output window ----------
+  if (OUTPUT) {
+    document.title = "4画面タイマープレイヤー（外部出力）";
+    document.body.classList.add("output");
+    const hint = document.createElement("div");
+    hint.id = "outhint";
+    hint.innerHTML = "これは<b>外部出力</b>の画面です。映したいモニターへ移動して、<b>ダブルクリック</b>（または <b>F</b> キー）で全画面にしてください。<br>操作は元の画面で行います。全画面の解除は Esc キーです。";
+    document.body.appendChild(hint);
+    const goFull = () => { document.documentElement.requestFullscreen?.().catch(() => {}); };
+    document.addEventListener("dblclick", goFull);
+    document.addEventListener("keydown", e => { if (e.key === "f" || e.key === "F") goFull(); });
+    let ht = null;
+    const showHint = t => { clearTimeout(ht); hint.hidden = !!document.fullscreenElement; if (!hint.hidden) ht = setTimeout(() => hint.hidden = true, t); };
+    document.addEventListener("fullscreenchange", () => showHint(8000));
+    showHint(12000);
+    let ct = null;
+    document.addEventListener("mousemove", () => {
+      document.body.classList.remove("idle"); clearTimeout(ct); ct = setTimeout(() => document.body.classList.add("idle"), 2000);
+      if (hint.hidden && !document.fullscreenElement) showHint(4000);
+    });
+    try { navigator.wakeLock?.request("screen").catch(() => {}); } catch (e) {}
+
+    const applyState = m => {
+      Object.assign(S, m.s || {});
+      run = m.run || run;
+      (m.videos || []).forEach((x, i) => {
+        const p = panes[i];
+        if ((x && x.url) !== p.url) { p.url = x ? x.url : null; p.name = x ? x.name : ""; p.v.src = p.url || ""; if (!p.url) p.v.removeAttribute("src"); }
+        setInfo(p);
+      });
+    };
+    // follow the control window: speed, play / pause, and the position when it drifts
+    const applySync = m => {
+      const lag = (Date.now() - m.at) / 1000;
+      run = m.run || run;
+      m.panes.forEach((x, i) => {
+        const p = panes[i]; if (!p.url || !x) return;
+        p.done = x.done; p.el.classList.toggle("done", x.done);
+        if (x.done) { if (!p.v.paused) p.v.pause(); return; }
+        if (Math.abs(p.v.playbackRate - x.rate) > 0.001) p.v.playbackRate = x.rate;
+        const want = x.t + (x.paused ? 0 : lag * x.rate);
+        if (Math.abs(p.v.currentTime - want) > Math.max(0.25, 0.08 * x.rate)) { try { p.v.currentTime = want; } catch (e) {} }
+        if (x.paused && !p.v.paused) p.v.pause();
+        if (!x.paused && p.v.paused) p.v.play().catch(() => {});
+      });
+    };
+    if (bc) bc.onmessage = ev => {
+      const m = ev.data || {};
+      if (m.type === "state") applyState(m);
+      else if (m.type === "sync") applySync(m);
+      else if (m.type === "close") window.close();
+    };
+    tx("hello", {});
+    setInterval(() => tx("ping", {}), 1500);
+
+    // after the videos end, the clock grows smoothly until the countdown time and ends up filling the screen
+    const clock = $("#clock");
+    const frame = () => {
+      const now = Date.now();
+      drawClock(now);
+      let scale = 1;
+      if (run.endAt && now >= run.endAt) {
+        const span = run.cdAt > run.endAt ? run.cdAt - run.endAt : 60000;
+        const p = Math.min(1, (now - run.endAt) / span);
+        const e = p * p * (3 - 2 * p);
+        const w = clock.offsetWidth || 1, h = clock.offsetHeight || 1;
+        const max = Math.min(innerWidth * 0.97 / w, innerHeight * 0.97 / h);
+        scale = 1 + e * (max - 1);
+      }
+      clock.style.transform = "translate(-50%, -50%) scale(" + scale.toFixed(4) + ")";
+      requestAnimationFrame(frame);
+    };
+    requestAnimationFrame(frame);
+    return;
+  }
+
+  // ---------- control window ----------
+  try { const o = JSON.parse(localStorage.getItem("qtp-settings") || "{}"); Object.assign(S, o); } catch (e) {}
+  $("#endTime").value = S.endTime; $("#cdTime").value = S.cdTime; $("#cdLabel").value = S.label;
+  const autoLabel = t => t + " までのカウントダウン";
+  const save = () => { try { localStorage.setItem("qtp-settings", JSON.stringify(S)); } catch (e) {} sendState(); };
+  $("#endTime").addEventListener("change", () => { S.endTime = $("#endTime").value || "23:59"; save(); });
+  $("#cdTime").addEventListener("change", () => {
+    const old = S.cdTime; S.cdTime = $("#cdTime").value || "00:00";
+    if (S.label === autoLabel(old)) { S.label = autoLabel(S.cdTime); $("#cdLabel").value = S.label; }   // only when the label was never changed by hand
+    save();
+  });
+  $("#cdLabel").addEventListener("input", () => { S.label = $("#cdLabel").value; save(); });
+
+  // choosing videos: one button for up to 4 files, or click / drop on each pane
+  let pickTarget = 0;
+  const setVideo = (p, file) => {
+    if (run.playing) { toast("再生中は動画を変更できません。停止してから選んでください"); return; }
+    if (p.url) URL.revokeObjectURL(p.url);
+    p.url = URL.createObjectURL(file); p.name = file.name; p.done = false; p.el.classList.remove("done");
+    p.v.src = p.url; p.v.playbackRate = 1;
+    setInfo(p); sendState();
+  };
+  $("#pickAll").addEventListener("click", () => $("#fileAll").click());
+  $("#fileAll").addEventListener("change", e => {
+    const files = [...e.target.files].slice(0, 4);
+    if (files.length) {
+      let start = files.length >= 4 ? 0 : panes.findIndex(p => !p.url); if (start < 0) start = 0;
+      files.forEach((f, k) => setVideo(panes[(start + k) % 4], f));
+    }
+    e.target.value = "";
+  });
+  $("#fileOne").addEventListener("change", e => { const f = e.target.files[0]; if (f) setVideo(panes[pickTarget], f); e.target.value = ""; });
+  panes.forEach(p => {
+    const open = () => { if (run.playing) { toast("再生中は動画を変更できません"); return; } pickTarget = p.i; $("#fileOne").click(); };
+    p.el.querySelector(".empty").addEventListener("click", open);
+    p.el.querySelector(".pick").addEventListener("click", open);
+    p.el.addEventListener("dragover", e => { e.preventDefault(); p.el.classList.add("drag"); });
+    p.el.addEventListener("dragleave", () => p.el.classList.remove("drag"));
+    p.el.addEventListener("drop", e => {
+      e.preventDefault(); p.el.classList.remove("drag");
+      const f = [...(e.dataTransfer.files || [])].find(x => /^video\//.test(x.type) || /\.(mp4|m4v|webm|mov)$/i.test(x.name));
+      if (f) setVideo(p, f);
+    });
+    p.v.addEventListener("loadedmetadata", () => updatePanes(Date.now()));
+    p.v.addEventListener("ended", () => { if (run.playing) { p.done = true; p.el.classList.add("done"); } });
+    p.v.addEventListener("error", () => { if (p.url) toast("動画 " + (p.i + 1) + " を再生できませんでした（形式に対応していない可能性があります。MP4 がおすすめです）", 7000); });
+  });
+
+  // ---------- speed: finish every video exactly at the end time ----------
+  function wantRate(p, now, endAt) {
+    const d = p.v.duration;
+    if (!isFinite(d) || d <= 0) return 1;
+    const media = d - p.v.currentTime, wall = (endAt - now) / 1000;
+    if (wall <= 0) return MAX_RATE;
+    return media / wall;
+  }
+  let warned = false;
+  function updatePanes(now) {
+    const t = targets(now);
+    let tooFast = false, tooSlow = false;
+    panes.forEach(p => {
+      if (!p.url) return;
+      const d = p.v.duration;
+      let r = wantRate(p, now, t.endAt);
+      const clamped = Math.min(MAX_RATE, Math.max(MIN_RATE, r));
+      if (r > MAX_RATE) tooFast = true;
+      if (r < MIN_RATE && !p.done) tooSlow = true;
+      if (run.playing && !p.done) {
+        if (now >= run.endAt) { p.done = true; p.el.classList.add("done"); p.v.pause(); }
+        else if (Math.abs(p.v.playbackRate - clamped) / clamped > 0.002) p.v.playbackRate = clamped;
+      }
+      p.rate = clamped;
+      const chip = p.el.querySelector(".speed");
+      chip.textContent = "速度 ×" + (p.done ? "-" : (run.playing ? p.v.playbackRate : clamped).toFixed(2));
+      chip.classList.toggle("warn", r > MAX_RATE || r < MIN_RATE);
+      p.el.querySelector(".prog > div").style.width = (isFinite(d) && d > 0 ? Math.min(100, p.v.currentTime / d * 100) : 0) + "%";
+      p.el.querySelector(".pt").textContent = ms(p.v.currentTime) + " / " + ms(d);
+      const e = new Date(t.endAt);
+      p.el.querySelector(".pend").textContent = (r < MIN_RATE && !p.done ? "速度の下限のため早めに終了" :
+        pad(e.getHours()) + ":" + pad(e.getMinutes()) + " に終了予定");
+    });
+    // status line
+    const st = $("#status"), e = new Date(t.endAt), today = new Date(now).toDateString() === e.toDateString();
+    const endTxt = (today ? "" : (e.getMonth() + 1) + "/" + e.getDate() + " ") + pad(e.getHours()) + ":" + pad(e.getMinutes());
+    let msg, warn = false;
+    if (!loaded().length) msg = "動画を選んでください";
+    else if (run.playing && now >= run.endAt) msg = "再生終了（黒画面）";
+    else if (tooFast) { msg = "⚠ 速度の上限（16倍）を超えるため、終了時刻に間に合いません"; warn = true; }
+    else if (tooSlow) { msg = "⚠ 速度の下限（0.0625倍）より遅くできないため、終了時刻より早く終わる動画があります（その画面は黒になります）"; warn = true; }
+    else msg = (run.playing ? "再生中 ・ " : "待機中 ・ ") + endTxt + " 終了（あと " + hms((t.endAt - now) / 1000) + "）";
+    st.textContent = msg; st.classList.toggle("warn", warn);
+    if (run.playing && tooFast && !warned) { warned = true; toast("速度の上限（16倍）を超えるため、終了時刻までに再生し終わらない動画があります", 7000); }
+  }
+
+  function start() {
+    if (!loaded().length) { toast("先に動画を選んでください"); return; }
+    const now = Date.now();
+    run = { playing: true, endAt: nextAt(S.endTime, now), cdAt: nextAt(S.cdTime, now), startedAt: now };
+    warned = false;
+    panes.forEach(p => {
+      p.done = false; p.el.classList.remove("done");
+      if (!p.url) return;
+      try { p.v.currentTime = 0; } catch (e) {}
+      p.v.playbackRate = Math.min(MAX_RATE, Math.max(MIN_RATE, wantRate(p, now, run.endAt)));
+      p.v.play().catch(() => toast("動画 " + (p.i + 1) + " を再生できませんでした"));
+    });
+    ["#endTime", "#cdTime", "#pickAll"].forEach(s => $(s).disabled = true);
+    $("#playBtn").textContent = "■ 停止"; $("#playBtn").classList.add("stop");
+    sendState(); sendSync();
+  }
+  function stop() {
+    run = { playing: false, endAt: 0, cdAt: 0, startedAt: 0 };
+    panes.forEach(p => { p.done = false; p.el.classList.remove("done"); if (p.url) { p.v.pause(); try { p.v.currentTime = 0; } catch (e) {} p.v.playbackRate = 1; } });
+    ["#endTime", "#cdTime", "#pickAll"].forEach(s => $(s).disabled = false);
+    $("#playBtn").textContent = "▶ 再生開始"; $("#playBtn").classList.remove("stop");
+    sendState(); sendSync();
+  }
+  $("#playBtn").addEventListener("click", () => {
+    if (run.playing) { if (confirm("再生を停止して、最初に戻しますか？")) stop(); }
+    else start();
+  });
+
+  // ---------- talking to the output window ----------
+  function sendState() {
+    tx("state", { s: { ...S }, run, videos: panes.map(p => p.url ? { url: p.url, name: p.name } : null) });
+  }
+  function sendSync() {
+    tx("sync", { at: Date.now(), run, panes: panes.map(p => p.url ? { t: p.v.currentTime, rate: p.v.playbackRate, paused: p.v.paused, done: p.done } : null) });
+  }
+  let lastPing = 0, outWin = null;
+  const setOut = () => {
+    const ok = Date.now() - lastPing < 4000, b = $("#outBtn");
+    b.textContent = ok ? "● 外部出力 ON" : "外部出力 OFF"; b.classList.toggle("on", ok);
+  };
+  if (bc) bc.onmessage = ev => {
+    const m = ev.data || {};
+    if (m.type === "ping" || m.type === "hello") { lastPing = Date.now(); setOut(); }
+    if (m.type === "hello") { sendState(); sendSync(); }
+  };
+
+  let screens = null;
+  async function loadScreens() {
+    if (screens || !window.getScreenDetails) return screens;
+    try {
+      const sd = await window.getScreenDetails();
+      screens = sd;
+      const sel = $("#screenSel"), keep = sel.value;
+      sel.innerHTML = '<option value="auto">自動（もう一方の画面）</option>';
+      sd.screens.forEach((s, k) => {
+        const o = document.createElement("option");
+        o.value = String(k);
+        o.textContent = "画面 " + (k + 1) + "（" + s.width + "×" + s.height + (s.isPrimary ? "・メイン" : "") + "）";
+        sel.appendChild(o);
+      });
+      sel.value = [...sel.options].some(o => o.value === keep) ? keep : "auto";
+      sd.addEventListener("screenschange", () => { screens = null; });
+    } catch (e) {}
+    return screens;
+  }
+  $("#screenSel").addEventListener("pointerdown", () => { loadScreens(); });
+
+  $("#outBtn").addEventListener("click", async () => {
+    if (!bc) { toast("この環境では外部出力に対応していません。Microsoft Edge で開いてください"); return; }
+    if (Date.now() - lastPing < 4000) {   // already on: turn it off
+      tx("close", {}); try { outWin && !outWin.closed && outWin.close(); } catch (e) {}
+      lastPing = 0; setOut(); return;
+    }
+    outWin = window.open("index.html?output=1", "quad-timer-output", "popup,width=1280,height=720");
+    if (!outWin) { toast("外部出力の画面を開けませんでした。ポップアップがブロックされていないか確認してください"); return; }
+    try {
+      const sd = await loadScreens();
+      if (sd) {
+        const v = $("#screenSel").value;
+        const target = v === "auto" ? sd.screens.find(x => x !== sd.currentScreen) : sd.screens[Number(v)];
+        if (target) {
+          outWin.moveTo(target.availLeft, target.availTop); outWin.resizeTo(target.availWidth, target.availHeight);
+          toast("外部出力の画面を開きました。その画面をダブルクリックすると全画面になります"); return;
+        }
+      }
+    } catch (e) {}
+    toast("外部出力の画面を開きました。映したいモニターへドラッグして、ダブルクリックで全画面にしてください", 7000);
+  });
+  window.addEventListener("beforeunload", e => {
+    try { outWin && !outWin.closed && outWin.close(); } catch (x) {}
+    if (run.playing) { e.preventDefault(); e.returnValue = ""; }
+  });
+
+  // keep the server alive while the window is open, and let it stop when the window closes
+  if (location.protocol.startsWith("http")) {
+    setInterval(() => fetch("api/ping", { cache: "no-store" }).catch(() => {}), 15000);
+    addEventListener("pagehide", () => { try { navigator.sendBeacon("api/quit", ""); } catch (e) {} });
+  }
+  try { navigator.wakeLock?.request("screen").catch(() => {}); } catch (e) {}
+
+  // ---------- main loop ----------
+  setInterval(() => { const now = Date.now(); drawClock(now); updatePanes(now); setOut(); }, 200);
+  setInterval(sendSync, 500);
+  drawClock(Date.now()); updatePanes(Date.now()); setOut();
+
+})();
+</script>
+</body>
+</html>
