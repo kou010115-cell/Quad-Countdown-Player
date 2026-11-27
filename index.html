@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>4画面タイマープレイヤー v0.2</title>
+<title>4画面タイマープレイヤー v0.3</title>
 <link rel="icon" href="data:,">
 <style>
   :root {
@@ -17,15 +17,15 @@
   button, input, select { font-family: inherit; }
 
   /* ---------- toolbar (control window only) ---------- */
-  #bar { height: 64px; display: flex; align-items: center; gap: 12px; padding: 0 16px; background: var(--bar);
+  #bar { height: 64px; display: flex; align-items: center; gap: 10px; padding: 0 16px; background: var(--bar);
     border-bottom: 1px solid var(--line); white-space: nowrap; overflow-x: auto; }
   #bar .title { font-size: 17px; font-weight: 700; margin-right: 4px; }
   #bar .title small { font-size: 12px; color: var(--sub); font-weight: 400; }
   #bar label { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--sub); }
   #bar input, #bar select { background: var(--field); color: var(--text); border: 1px solid var(--fieldline);
     border-radius: 6px; padding: 6px 8px; font-size: 15px; }
-  #bar input[type=text] { width: 210px; font-size: 14px; }
-  #bar select { font-size: 14px; max-width: 220px; }
+  #bar input[type=text] { width: 170px; font-size: 14px; }
+  #bar select { font-size: 14px; max-width: 180px; }
   #bar .grow { flex: 1; }
   #status { height: 28px; line-height: 28px; padding: 0 16px; font-size: 13px; color: var(--sub); background: var(--bar);
     border-bottom: 1px solid var(--line); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -70,7 +70,7 @@
   #clock { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); display: flex; flex-direction: column;
     align-items: center; gap: 2px; padding: 20px 28px; pointer-events: none; transform-origin: 50% 50%;
     text-shadow: 0 2px 12px #000, 0 0 4px #000; white-space: nowrap; }
-  #clock .lbl { font-size: max(12px, .9vw); color: #c9ccd1; }
+  #clock .lbl { font-size: 1.875vw; line-height: 1.3; color: #c9ccd1; }   /* half the size of the digits */
   #clock .big { font-size: 3.75vw; font-weight: 700; line-height: 1.15; letter-spacing: .12vw; font-variant-numeric: tabular-nums; }
   #clock .gap { height: .9vw; }
   #clock .cd { color: var(--accent); }
@@ -91,11 +91,11 @@
 </head>
 <body>
 <div id="bar">
-  <div class="title">4画面タイマープレイヤー <small>v0.2</small></div>
+  <div class="title">4画面タイマープレイヤー <small>v0.3</small></div>
   <label>動画終了時刻 <input type="time" id="endTime" value="23:59"></label>
-  <label>カウントダウン <input type="time" id="cdTime" value="00:00"></label>
+  <label>カウントダウン <input type="datetime-local" id="cdTime"></label>
   <label>表記 <input type="text" id="cdLabel" value="00:00 までのカウントダウン"></label>
-  <label>出力先 <select id="screenSel"><option value="auto">自動（もう一方の画面）</option></select></label>
+  <label>出力先 <select id="screenSel"><option value="auto">自動（別の画面）</option></select></label>
   <div class="grow"></div>
   <button class="btn" id="pickAll" type="button">動画を選ぶ</button>
   <button class="btn" id="outBtn" type="button">外部出力 OFF</button>
@@ -174,12 +174,16 @@
   panes.forEach(setInfo);
 
   // ---------- clock ----------
-  const S = { endTime: "23:59", cdTime: "00:00", label: "00:00 までのカウントダウン" };
+  // countdown target: a fixed date and time ("YYYY-MM-DDTHH:MM"). Default: the coming midnight.
+  const localDT = t => { const d = new Date(t); return d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate()) + "T" + pad(d.getHours()) + ":" + pad(d.getMinutes()); };
+  const parseDT = v => { const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/.exec(v || ""); return m ? new Date(+m[1], m[2] - 1, +m[3], +m[4], +m[5], 0, 0).getTime() : 0; };
+  const S = { endTime: "23:59", cdAt: localDT(nextAt("00:00", Date.now())), label: "00:00 までのカウントダウン" };
   let run = { playing: false, endAt: 0, cdAt: 0, startedAt: 0 };
 
   function targets(now) {
-    if (run.playing || run.endAt) return { endAt: run.endAt, cdAt: run.cdAt };
-    return { endAt: nextAt(S.endTime, now), cdAt: nextAt(S.cdTime, now) };
+    const cdAt = parseDT(S.cdAt) || now;   // fixed date and time: the countdown stops at 00:00:00 once it is reached
+    if (run.playing || run.endAt) return { endAt: run.endAt, cdAt };
+    return { endAt: nextAt(S.endTime, now), cdAt };
   }
   function drawClock(now) {
     const t = targets(now);
@@ -265,14 +269,20 @@
   }
 
   // ---------- control window ----------
-  try { const o = JSON.parse(localStorage.getItem("qtp-settings") || "{}"); Object.assign(S, o); } catch (e) {}
-  $("#endTime").value = S.endTime; $("#cdTime").value = S.cdTime; $("#cdLabel").value = S.label;
-  const autoLabel = t => t + " までのカウントダウン";
+  try {
+    const o = JSON.parse(localStorage.getItem("qtp-settings") || "{}");
+    if (o.cdTime && !o.cdAt) o.cdAt = localDT(nextAt(o.cdTime, Date.now()));   // settings saved by v0.1 / v0.2 (time only)
+    delete o.cdTime;
+    Object.assign(S, o);
+  } catch (e) {}
+  $("#endTime").value = S.endTime; $("#cdTime").value = S.cdAt; $("#cdLabel").value = S.label;
+  const autoLabel = v => (v || "").slice(11, 16) + " までのカウントダウン";
   const save = () => { try { localStorage.setItem("qtp-settings", JSON.stringify(S)); } catch (e) {} sendState(); };
   $("#endTime").addEventListener("change", () => { S.endTime = $("#endTime").value || "23:59"; save(); });
   $("#cdTime").addEventListener("change", () => {
-    const old = S.cdTime; S.cdTime = $("#cdTime").value || "00:00";
-    if (S.label === autoLabel(old)) { S.label = autoLabel(S.cdTime); $("#cdLabel").value = S.label; }   // only when the label was never changed by hand
+    const old = S.cdAt; if (!parseDT($("#cdTime").value)) { $("#cdTime").value = old; return; }
+    S.cdAt = $("#cdTime").value;
+    if (S.label === autoLabel(old)) { S.label = autoLabel(S.cdAt); $("#cdLabel").value = S.label; }   // only when the label was never changed by hand
     save();
   });
   $("#cdLabel").addEventListener("input", () => { S.label = $("#cdLabel").value; save(); });
@@ -361,7 +371,7 @@
   function start() {
     if (!loaded().length) { toast("先に動画を選んでください"); return; }
     const now = Date.now();
-    run = { playing: true, endAt: nextAt(S.endTime, now), cdAt: nextAt(S.cdTime, now), startedAt: now };
+    run = { playing: true, endAt: nextAt(S.endTime, now), cdAt: parseDT(S.cdAt), startedAt: now };
     warned = false;
     panes.forEach(p => {
       p.done = false; p.el.classList.remove("done");
@@ -411,7 +421,7 @@
       const sd = await window.getScreenDetails();
       screens = sd;
       const sel = $("#screenSel"), keep = sel.value;
-      sel.innerHTML = '<option value="auto">自動（もう一方の画面）</option>';
+      sel.innerHTML = '<option value="auto">自動（別の画面）</option>';
       sd.screens.forEach((s, k) => {
         const o = document.createElement("option");
         o.value = String(k);
