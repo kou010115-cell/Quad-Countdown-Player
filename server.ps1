@@ -1,4 +1,4 @@
-# 4-screen Timer Player - local server (Windows PowerShell 5.1+)
+# Quad-Countdown-Player - local server (Windows PowerShell 5.1+)
 # Serves index.html from this folder on localhost and opens it in a Microsoft Edge app window.
 # Videos are chosen inside the app and never leave this PC.
 # -Hidden: started without a console window (from the .vbs). The server stops by itself when the app window is closed.
@@ -15,7 +15,7 @@ $appId = 'quad-timer-player'
 function J([string]$s) { [regex]::Unescape($s) }
 function Fail([string]$msg) {
   if ($Hidden) {
-    try { Add-Type -AssemblyName System.Windows.Forms; [void][System.Windows.Forms.MessageBox]::Show($msg, '4-screen Timer Player') } catch {}
+    try { Add-Type -AssemblyName System.Windows.Forms; [void][System.Windows.Forms.MessageBox]::Show($msg, 'Quad-Countdown-Player') } catch {}
   } else { Write-Host $msg; Read-Host 'Press Enter to close' }
   exit 1
 }
@@ -69,9 +69,9 @@ if (-not $listener) {
 }
 
 $url = "http://localhost:$Port/"
-try { $host.UI.RawUI.WindowTitle = "4-screen Timer Player - $url" } catch {}
+try { $host.UI.RawUI.WindowTitle = "Quad-Countdown-Player - $url" } catch {}
 Write-Host ''
-Write-Host "  4-screen Timer Player is running:  $url"
+Write-Host "  Quad-Countdown-Player is running:  $url"
 Write-Host '  Keep this window open while you use the app. Close it to stop.'
 Write-Host '  (It also stops by itself a few seconds after the app window is closed.)'
 Write-Host ''

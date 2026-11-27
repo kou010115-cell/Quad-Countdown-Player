@@ -1,4 +1,4 @@
-' 4-screen Timer Player - start without the black console window
+' Quad-Countdown-Player - start without the black console window
 Set sh = CreateObject("WScript.Shell")
 Set fso = CreateObject("Scripting.FileSystemObject")
 d = fso.GetParentFolderName(WScript.ScriptFullName)
