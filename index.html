@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>4画面タイマープレイヤー v0.3</title>
+<title>4画面タイマープレイヤー v0.4</title>
 <link rel="icon" href="data:,">
 <style>
   :root {
@@ -74,6 +74,10 @@
   #clock .big { font-size: 3.75vw; font-weight: 700; line-height: 1.15; letter-spacing: .12vw; font-variant-numeric: tabular-nums; }
   #clock .gap { height: .9vw; }
   #clock .cd { color: var(--accent); }
+  /* every digit sits in a box of the same width, so the numbers never shift sideways when they change */
+  #clock .big { letter-spacing: 0; }
+  #clock .big .d { display: inline-block; width: .62em; text-align: center; }
+  #clock .big .c { display: inline-block; width: .36em; text-align: center; }
 
   /* ---------- output window ---------- */
   body.output #bar, body.output #status { display: none; }
@@ -91,7 +95,7 @@
 </head>
 <body>
 <div id="bar">
-  <div class="title">4画面タイマープレイヤー <small>v0.3</small></div>
+  <div class="title">4画面タイマープレイヤー <small>v0.4</small></div>
   <label>動画終了時刻 <input type="time" id="endTime" value="23:59"></label>
   <label>カウントダウン <input type="datetime-local" id="cdTime"></label>
   <label>表記 <input type="text" id="cdLabel" value="00:00 までのカウントダウン"></label>
@@ -185,10 +189,20 @@
     if (run.playing || run.endAt) return { endAt: run.endAt, cdAt };
     return { endAt: nextAt(S.endTime, now), cdAt };
   }
+  // write "HH:MM:SS" one character per fixed-width box (only the boxes that changed are touched)
+  function fixedText(el, str) {
+    if (el._s === str) return;
+    if (!el._b || el._b.length !== str.length) {
+      el.textContent = ""; el._b = [];
+      for (const ch of str) { const b = document.createElement("span"); b.className = ch === ":" ? "c" : "d"; el.appendChild(b); el._b.push(b); }
+    }
+    [...str].forEach((ch, k) => { if (el._b[k].textContent !== ch) el._b[k].textContent = ch; });
+    el._s = str;
+  }
   function drawClock(now) {
     const t = targets(now);
-    $("#nowTxt").textContent = clockOf(new Date(now));
-    $("#cdTxt").textContent = hms(Math.ceil((t.cdAt - now) / 1000 - 1e-6));
+    fixedText($("#nowTxt"), clockOf(new Date(now)));
+    fixedText($("#cdTxt"), hms(Math.ceil((t.cdAt - now) / 1000 - 1e-6)));
     $("#cdLbl").textContent = S.label;
   }
 
